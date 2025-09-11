@@ -1,4 +1,4 @@
-﻿using HybridTenancy.Application.Services;
+using HybridTenancy.Application.Services;
 using HybridTenancy.Service.Helpers;
 using HybridTenancy.Service.Middleware;
 using HybridTenancy.Service.Multitenancy;
@@ -96,6 +96,37 @@ builder.Services.AddScoped<IEmployeeService, EmployeeService>();
 builder.Services.AddSingleton<EmployeeMapper>();
 
 var app = builder.Build();
+
+// ✅ Apply Migrations Automatically on Startup
+using (var scope = app.Services.CreateScope())
+{
+    var services = scope.ServiceProvider;
+
+    try
+    {
+        // Migrate Shared DbContexts
+        var tenantDbContext = services.GetRequiredService<TenantDbContext>();
+        tenantDbContext.Database.Migrate();
+
+        var tenantInfoDbContext = services.GetRequiredService<TenantInfoDbContext>();
+        tenantInfoDbContext.Database.Migrate();
+
+        // Migrate Isolated Tenants
+        var tenantService = services.GetRequiredService<ITenantService>();
+        var tenantMigrator = services.GetRequiredService<ITenantMigrator>();
+
+        var tenants = tenantService.GetAllTenantsAsync().Result; // blocking call for startup
+        foreach (var tenant in tenants)
+        {
+            tenantMigrator.ApplyMigrationsAsync(tenant).Wait();
+        }
+    }
+    catch (Exception ex)
+    {
+        var logger = services.GetRequiredService<ILogger<Program>>();
+        logger.LogError(ex, "An error occurred while migrating or seeding the database.");
+    }
+}
 
 // 7 Middleware + Endpoints
 app.UseAuthentication();
